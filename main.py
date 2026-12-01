@@ -5,7 +5,7 @@ from typing import Any, Dict, List
 import psycopg
 from dotenv import load_dotenv
 
-from script.ingestion import ingest_all
+from script.ingestion import format_summary_report, generate_run_summary, ingest_all
 
 load_dotenv()
 
@@ -79,6 +79,9 @@ def main() -> None:
 
     records = ingest_all(tasks=tasks, ignore_errors=True)
     logger.info(f"Total extracted records: {len(records)}")
+
+    summary = generate_run_summary(records)
+    logger.info("\n" + format_summary_report(summary, format_type="text"))
 
     with psycopg.connect(get_db_dsn()) as conn:
         ensure_table(conn)
