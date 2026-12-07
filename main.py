@@ -1,13 +1,18 @@
 import json
 import logging
 import os
+from pathlib import Path
 from typing import Any, Dict, List
+
 import psycopg
 from dotenv import load_dotenv
 
 from script.ingestion import format_summary_report, generate_run_summary, ingest_all
+from script.ingestion.history import append_run_history, build_run_entry
 
 load_dotenv()
+
+HISTORY_FILE = Path("data/run_history.jsonl")
 
 logging.basicConfig(
     level=logging.INFO,
@@ -82,6 +87,9 @@ def main() -> None:
 
     summary = generate_run_summary(records)
     logger.info("\n" + format_summary_report(summary, format_type="text"))
+
+    entry = build_run_entry(summary, status="success")
+    append_run_history(entry, HISTORY_FILE)
 
     with psycopg.connect(get_db_dsn()) as conn:
         ensure_table(conn)
