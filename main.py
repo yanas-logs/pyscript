@@ -1,3 +1,4 @@
+import argparse
 import json
 import logging
 import os
@@ -13,6 +14,10 @@ from script.ingestion.history import append_run_history, build_run_entry
 load_dotenv()
 
 HISTORY_FILE = Path("data/run_history.jsonl")
+DEFAULT_TASKS: Dict[str, List[str]] = {
+    "client_a": ["101", "102"],
+    "client_b": ["201", "202"],
+}
 
 logging.basicConfig(
     level=logging.INFO,
@@ -75,27 +80,51 @@ def get_db_dsn() -> str:
     return f"postgresql://{user}:{password}@{host}:{port}/{dbname}"
 
 
-def main() -> None:
-    """Run ingestion across sources and persist results."""
-    tasks = {
-        "client_a": ["101", "102"],
-        "client_b": ["201", "202"],
-    }
+def parse_args(argv: List[str] | None = None) -> argparse.Namespace:
+    """Parse CLI arguments for the ingestion pipeline."""
+    parser = argparse.ArgumentParser(description="Run data ingestion pipeline.")
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Run extraction, summary, and history logging without writing to PostgreSQL.",
+    )
+    return parser.parse_args(argv)
 
-    records = ingest_all(tasks=tasks, ignore_errors=True)
+
+def run_pipeline(
+    dry_run: bool = False,
+    history_file: Path | str = HISTORY_FILE,
+    tasks: Dict[str, List[str]] | None = None,
+) -> Dict[str, Any]:
+    """Run ingestion across sources, record history, and optionally persist to DB."""
+    active_tasks = tasks if tasks is not None else DEFAULT_TASKS
+
+    records = ingest_all(tasks=active_tasks, ignore_errors=True)
     logger.info(f"Total extracted records: {len(records)}")
 
     summary = generate_run_summary(records)
     logger.info("\n" + format_summary_report(summary, format_type="text"))
 
-    entry = build_run_entry(summary, status="success")
-    append_run_history(entry, HISTORY_FILE)
+    status = "dry_run" if dry_run else "success"
+    entry = build_run_entry(summary, status=status)
+    append_run_history(entry, history_file)
+
+    if dry_run:
+        logger.info("Dry-run mode enabled: skipping PostgreSQL write.")
+        return summary
 
     with psycopg.connect(get_db_dsn()) as conn:
         ensure_table(conn)
         save_records(conn, records)
 
+    return summary
+
+
+def main(argv: List[str] | None = None) -> None:
+    """CLI entrypoint for the ingestion pipeline."""
+    args = parse_args(argv)
+    run_pipeline(dry_run=args.dry_run)
+
 
 if __name__ == "__main__":
     main()
-    
